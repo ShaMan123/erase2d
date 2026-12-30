@@ -43,6 +43,7 @@
   "workspaces": [
     "packages/app",
     "packages/core",
+    "packages/canvas2d",
     "packages/fabric"
   ]
 }
