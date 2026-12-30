@@ -1,6 +1,6 @@
 {
   "name": "erase2d",
-  "version": "2.0.0-0",
+  "version": "2.0.0",
   "description": "Canvas 2d Eraser",
   "author": "ShaMan123",
   "type": "module",
@@ -15,7 +15,10 @@
   },
   "homepage": "https://github.com/ShaMan123/erase2d#readme",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "build": "npm run build -w @erase2d/core -w @erase2d/canvas2d -w @erase2d/fabric",
     "prepublish": "npm run prepublish --workspaces --if-present",
     "dev": "npm run dev -w @erase2d/app"
   },
@@ -29,16 +32,20 @@
   "devDependencies": {
     "@babel/preset-env": "^7.24.0",
     "@babel/preset-typescript": "^7.23.3",
+    "@napi-rs/canvas": "^1.2.1",
+    "@playwright/test": "^1.66.1",
     "@rollup/plugin-babel": "^6.0.4",
     "@rollup/plugin-terser": "^0.4.4",
     "@rollup/plugin-typescript": "^11.1.6",
     "rollup": "^4.13.0",
     "rollup-plugin-delete": "^2.0.0",
-    "tslib": "^2.6.2"
+    "tslib": "^2.6.2",
+    "vitest": "^5.1.2"
   },
   "workspaces": [
     "packages/app",
     "packages/core",
+    "packages/canvas2d",
     "packages/fabric"
   ]
 }

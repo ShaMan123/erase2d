@@ -1,0 +1,36 @@
+{
+  "name": "@erase2d/canvas2d",
+  "version": "2.0.0",
+  "description": "erase2d Canvas 2D backend",
+  "type": "module",
+  "exports": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "test": "vitest run --root ../.. packages/canvas2d",
+    "build": "rollup -c",
+    "prepublish": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShaMan123/erase2d.git"
+  },
+  "author": "ShaMan123",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/ShaMan123/erase2d/issues"
+  },
+  "homepage": "https://github.com/ShaMan123/erase2d#readme",
+  "keywords": [
+    "erase",
+    "erase2d",
+    "eraser",
+    "erasing",
+    "canvas"
+  ],
+  "dependencies": {
+    "@erase2d/core": "^2.0.0"
+  },
+  "files": [
+    "/dist"
+  ]
+}

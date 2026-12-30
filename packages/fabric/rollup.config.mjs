@@ -1,5 +1,4 @@
 import { babel } from '@rollup/plugin-babel';
-import { nodeResolve } from '@rollup/plugin-node-resolve';
 import ts from '@rollup/plugin-typescript';
 import del from 'rollup-plugin-delete';
 
@@ -23,9 +22,6 @@ export default [
         targets: ['dist/*'],
       }),
 
-      // resolve and build `@erase2d/core`
-      nodeResolve(),
-
       ts({
         noForceEmit: true,
         tsconfig: 'tsconfig.json',
@@ -37,6 +33,6 @@ export default [
         presets: [['@babel/env'], ['@babel/typescript']],
       }),
     ],
-    external: ['fabric'],
+    external: ['fabric', '@erase2d/core', '@erase2d/canvas2d'],
   },
 ];

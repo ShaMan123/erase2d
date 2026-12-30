@@ -1,4 +1,19 @@
-import { FabricObject, Path, TMat2D, util } from 'fabric';
+import { FabricObject, Path, Point, TMat2D, util } from 'fabric';
+
+/**
+ * The size of the `ClippingGroup` of an object: the object and its stroke.
+ */
+export function getClipSize(object: FabricObject) {
+  const strokeWidth = object.strokeWidth;
+  const strokeWidthFactor = new Point(strokeWidth, strokeWidth);
+  const strokeVector = object.strokeUniform
+    ? strokeWidthFactor.divide(object.getObjectScaling())
+    : strokeWidthFactor;
+  return {
+    width: object.width + strokeVector.x,
+    height: object.height + strokeVector.y,
+  };
+}
 
 /**
  * Utility to apply a clip path to an object, merging with its existing clip path.
