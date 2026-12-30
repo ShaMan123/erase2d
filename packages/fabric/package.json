@@ -4,7 +4,6 @@
   "description": "Fabric.js erase2d bindings",
   "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "build": "rollup -c",
     "prepublish": "npm run build"
   },
@@ -34,21 +33,21 @@
       "optional": false
     }
   },
-  "devDependencies": {
-    "@erase2d/core": "file:../core",
-    "@rollup/plugin-node-resolve": "^15.2.3"
+  "dependencies": {
+    "@erase2d/canvas2d": "^2.0.0",
+    "@erase2d/core": "^2.0.0"
   },
   "files": [
     "/dist"
   ],
-  "module": "./dist/fabric/index.js",
+  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/fabric/index.js",
+      "import": "./dist/index.js",
       "require": null,
-      "default": "./dist/fabric/index.js"
+      "default": "./dist/index.js"
     }
   }
 }

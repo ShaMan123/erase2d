@@ -1,6 +1,4 @@
 export { createCompositor } from './src/compositor.js';
-// The api of version 1, used by the fabric binding until it moves to the compositor.
-export * from './src/erase.js';
 export {
   IDENTITY,
   invert,

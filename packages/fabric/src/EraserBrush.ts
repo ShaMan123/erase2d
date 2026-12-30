@@ -1,8 +1,9 @@
-import { erase, type Region } from '@erase2d/core';
+import type { Rect } from '@erase2d/core';
 import * as fabric from 'fabric';
 import { FabricObject, Group, Path } from 'fabric';
 import { ClippingGroup } from './ClippingGroup.js';
-import { draw } from './ErasingEffect.js';
+import { Session } from './Session.js';
+import { getClipSize } from './util.js';
 
 export type EventDetailMap = {
   start: fabric.TEvent<fabric.TPointerEvent>;
@@ -11,7 +12,6 @@ export type EventDetailMap = {
     path: fabric.Path;
     targets: fabric.FabricObject[];
   };
-  redraw: { type: 'start' | 'render' };
   cancel: never;
 };
 
@@ -40,16 +40,7 @@ const assertClippingGroup = (object: fabric.FabricObject) => {
     return curr;
   }
 
-  const strokeWidth = object.strokeWidth;
-  const strokeWidthFactor = new fabric.Point(strokeWidth, strokeWidth);
-  const strokeVector = object.strokeUniform
-    ? strokeWidthFactor.divide(object.getObjectScaling())
-    : strokeWidthFactor;
-
-  const next = new ClippingGroup([], {
-    width: object.width + strokeVector.x,
-    height: object.height + strokeVector.y,
-  });
+  const next = new ClippingGroup([], getClipSize(object));
 
   if (curr) {
     const { x, y } = curr.translateToOriginPoint(
@@ -89,50 +80,23 @@ export async function eraseObject(
   return clone;
 }
 
+/**
+ * Erases a background or an overlay of a canvas.
+ * @param vpt the viewport transform of the canvas if the drawable ignores it
+ * (`backgroundVpt`, `overlayVpt` set to `false`), `undefined` otherwise
+ */
 export async function eraseCanvasDrawable(
   object: fabric.FabricObject,
   vpt: fabric.TMat2D | undefined,
   source: fabric.Path
 ) {
   const clone = await source.clone();
-  const d =
-    vpt &&
-    object.translateToOriginPoint(
-      new fabric.Point(),
-      object.originX,
-      object.originY
-    );
-  fabric.util.sendObjectToPlane(
-    clone,
-    undefined,
-    d
-      ? fabric.util.multiplyTransformMatrixArray([
-          [1, 0, 0, 1, d.x, d.y],
-          // apply vpt from center of drawable
-          vpt,
-          [1, 0, 0, 1, -d.x, -d.y],
-          object.calcTransformMatrix(),
-        ])
-      : object.calcTransformMatrix()
-  );
+  // A drawable that ignores the viewport is drawn in the plane of the screen,
+  // which is where the viewport transform takes the path from the plane of the scene.
+  fabric.util.sendObjectToPlane(clone, vpt, object.calcTransformMatrix());
   commitErasing(object, clone);
   return clone;
 }
-
-const setCanvasDimensions = (
-  el: HTMLCanvasElement,
-  ctx: CanvasRenderingContext2D,
-  { width, height }: fabric.TSize,
-  retinaScaling = 1
-) => {
-  el.width = width;
-  el.height = height;
-  if (retinaScaling > 1) {
-    el.setAttribute('width', (width * retinaScaling).toString());
-    el.setAttribute('height', (height * retinaScaling).toString());
-    ctx.scale(retinaScaling, retinaScaling);
-  }
-};
 
 /**
  * Supports **selective** erasing: only erasable objects are affected by the eraser brush.
@@ -141,11 +105,9 @@ const setCanvasDimensions = (
  *
  * Supports **alpha** erasing: setting the alpha channel of the `color` property controls the eraser intensity.
  *
- * In order to support selective erasing, the brush clips the entire canvas and
- * masks all non-erasable objects over the erased path, see {@link draw}.
- *
- * If **{@link inverted}** draws all objects, erasable objects without their eraser, over the erased path.
- * This achieves the desired effect of seeming to erase or undo erasing on erasable objects only.
+ * While a stroke is in progress it is not drawn over the canvas.
+ * Each object it reaches is rendered by fabric as if the stroke was already committed to it, see {@link Session}:
+ * its shadow, opacity and blend mode are computed from what is left of it, and objects above it are untouched.
  *
  * After erasing is done the `end` event {@link ErasingEndEvent} is fired, after which erasing will be committed to the tree.
  * @example
@@ -163,16 +125,6 @@ const setCanvasDimensions = (
  *    e.preventDefault(); // prevent erasing being committed to the tree
  *    eraser.commit({ targets: erasedTargets, path }); // commit manually since default was prevented
  * });
- *
- * In case of performance issues trace {@link drawEffect} calls and consider preventing it from executing
- * @example
- * const eraser = new EraserBrush(canvas);
- * eraser.on('redraw', (e) => {
- *    // prevent effect redraw on pointer down (e.g. useful if canvas didn't change)
- *    e.detail.type === 'start' && e.preventDefault());
- *    // prevent effect redraw after canvas has rendered (effect will become stale)
- *    e.detail.type === 'render' && e.preventDefault());
- * });
  */
 export class EraserBrush extends fabric.PencilBrush {
   /**
@@ -180,11 +132,12 @@ export class EraserBrush extends fabric.PencilBrush {
    */
   inverted = false;
 
-  effectContext: CanvasRenderingContext2D;
-
   private eventEmitter: EventTarget;
   private active = false;
-  private _disposer?: VoidFunction;
+  /**
+   * the stroke in progress
+   */
+  private session?: Session;
   /**
    * number of points drawn by the last render, see {@link _getDirtyRegion}
    */
@@ -192,13 +145,6 @@ export class EraserBrush extends fabric.PencilBrush {
 
   constructor(canvas: fabric.Canvas) {
     super(canvas);
-    const el = document.createElement('canvas');
-    const ctx = el.getContext('2d');
-    if (!ctx) {
-      throw new Error('Failed to get context');
-    }
-    setCanvasDimensions(el, ctx, canvas, this.canvas.getRetinaScaling());
-    this.effectContext = ctx;
     this.eventEmitter = new EventTarget();
   }
 
@@ -215,19 +161,8 @@ export class EraserBrush extends fabric.PencilBrush {
       this.eventEmitter.removeEventListener(type, cb as EventListener, options);
   }
 
-  drawEffect() {
-    draw(
-      this.effectContext,
-      {
-        opacity: new fabric.Color(this.color).getAlpha(),
-        inverted: this.inverted,
-      },
-      { canvas: this.canvas }
-    );
-  }
-
   /**
-   * @override
+   * @override the stroke is drawn opaque, the alpha of {@link color} is the strength of the eraser
    */
   _setBrushStyles(ctx: CanvasRenderingContext2D = this.canvas.contextTop) {
     super._setBrushStyles(ctx);
@@ -235,43 +170,81 @@ export class EraserBrush extends fabric.PencilBrush {
   }
 
   /**
-   * @override strictly speaking the eraser needs a full render only if it has opacity set.
-   * However since {@link PencilBrush} is designed for subclassing that is what we have to work with.
+   * @override draw the entire stroke into the layer of the {@link session} instead of the top context.
+   * Pointer moves render through {@link _renderMove} instead.
    */
-  needsFullRender(): boolean {
-    return true;
+  _render(ctx?: CanvasRenderingContext2D): void {
+    if (ctx || !this.session) {
+      super._render(ctx);
+    } else {
+      this._renderStroke();
+    }
   }
 
   /**
-   * @override erase
-   *
-   * Composites the entire canvas.
-   * Pointer moves render through {@link _renderMove} instead.
+   * Draws the stroke into the layer of the {@link session}.
+   * @param region the part of the layer to draw, in its pixels. Omit to draw all of it.
    */
-  _render(ctx: CanvasRenderingContext2D = this.canvas.getTopContext()): void {
+  private _renderStroke(region?: Rect) {
+    const session = this.session!;
+    const ctx = session.context;
+    const scale = this.canvas.getRetinaScaling();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (region) {
+      ctx.beginPath();
+      ctx.rect(region.x, region.y, region.width, region.height);
+      ctx.clip();
+      ctx.clearRect(region.x, region.y, region.width, region.height);
+    } else {
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    }
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    this._setBrushStyles(ctx);
+    const { shadow } = this;
+    if (shadow) {
+      const zoom = this.canvas.getZoom() * scale;
+      ctx.shadowColor = shadow.color;
+      ctx.shadowBlur = shadow.blur * zoom;
+      ctx.shadowOffsetX = shadow.offsetX * zoom;
+      ctx.shadowOffsetY = shadow.offsetY * zoom;
+    }
+    // the full path is stroked but only the region is rasterized
     super._render(ctx);
-    erase(this.canvas.getContext(), ctx, this.effectContext);
+    ctx.restore();
     this._renderedPoints = this['_points'].length;
+    session.update(region, region ?? this._getStrokeRegion(0));
   }
 
   /**
    * The pixel bounds of the part of the path that changed since the last render.
    * The path is smoothed through the midpoints of its points,
    * so adding a point changes the curve from the 2 points before the last rendered one.
-   * @returns `undefined` when the entire canvas has to be composited:
+   * @returns `undefined` when the entire stroke has to be drawn:
    * a straight line moves its end point instead of adding one, and a shadow is drawn outside of the stroke.
    */
-  private _getDirtyRegion(): Region | undefined {
+  private _getDirtyRegion(): Rect | undefined {
     if (this['_hasStraightLine'] || this.shadow) {
       return;
     }
-    const points: fabric.Point[] = this['_points'];
     const from = Math.max(0, this._renderedPoints - 3);
-    if (from === 0 || points.length - from < 2) {
+    if (from === 0 || this['_points'].length - from < 2) {
       return;
     }
-    const { canvas } = this;
-    const el = canvas.getTopContext().canvas;
+    return this._getStrokeRegion(from);
+  }
+
+  /**
+   * @returns the pixel bounds of the stroke from the point at index {@link from},
+   * `undefined` if that part is not on the canvas
+   */
+  private _getStrokeRegion(from: number): Rect | undefined {
+    const points: fabric.Point[] = this['_points'];
+    if (points.length <= from) {
+      return;
+    }
+    const { canvas, shadow } = this;
+    const el = canvas.getElement();
     const scale = canvas.getRetinaScaling();
     const t = fabric.util.multiplyTransformMatrices(
       [scale, 0, 0, scale, 0, 0],
@@ -287,7 +260,14 @@ export class EraserBrush extends fabric.PencilBrush {
       (this.width / 2) *
         extent *
         Math.max(Math.hypot(t[0], t[1]), Math.hypot(t[2], t[3])) +
-      2;
+      2 +
+      // what the shadow of the brush adds
+      (shadow
+        ? (shadow.blur * 1.5 +
+            Math.max(Math.abs(shadow.offsetX), Math.abs(shadow.offsetY))) *
+          canvas.getZoom() *
+          scale
+        : 0);
     let minX = Infinity,
       minY = Infinity,
       maxX = -Infinity,
@@ -310,42 +290,30 @@ export class EraserBrush extends fabric.PencilBrush {
   }
 
   /**
-   * Renders only {@link region}: the rest of the top context already holds the effect of the previous render
-   * and the rest of the main context is already erased by it.
-   */
-  private _renderRegion(region: Region) {
-    const ctx = this.canvas.getTopContext();
-    ctx.save();
-    const transform = ctx.getTransform();
-    ctx.resetTransform();
-    ctx.beginPath();
-    ctx.rect(region.x, region.y, region.width, region.height);
-    ctx.clip();
-    ctx.clearRect(region.x, region.y, region.width, region.height);
-    ctx.setTransform(transform);
-    // the full path is stroked but only the region is rasterized
-    fabric.PencilBrush.prototype._render.call(this, ctx);
-    ctx.restore();
-    erase(this.canvas.getContext(), ctx, this.effectContext, region);
-    this._renderedPoints = this['_points'].length;
-  }
-
-  /**
    * Renders the point added by a pointer move:
-   * only the part of the path that changed if possible, see {@link _getDirtyRegion}, the entire canvas otherwise.
+   * only the part of the path that changed if possible, see {@link _getDirtyRegion}, the entire stroke otherwise.
    */
   private _renderMove() {
-    const region = this._getDirtyRegion();
-    if (region) {
-      this._renderRegion(region);
+    const { session } = this;
+    if (!session) {
       return;
     }
-    this.canvas.clearContext(this.canvas.contextTop);
-    this._render();
+    // what is drawn so far is misplaced if the viewport moved
+    const moved = session.syncViewport();
+    this._renderStroke(moved ? undefined : this._getDirtyRegion());
+  }
+
+  private _endSession() {
+    if (this.session) {
+      this.session.dispose();
+      this.session = undefined;
+      // objects go back to what is committed
+      this.canvas.requestRenderAll();
+    }
   }
 
   /**
-   * @override {@link drawEffect}
+   * @override start a {@link Session}
    */
   onMouseDown(
     pointer: fabric.Point,
@@ -360,26 +328,11 @@ export class EraserBrush extends fabric.PencilBrush {
     }
 
     this.active = true;
-
-    this.eventEmitter.dispatchEvent(
-      new CustomEvent('redraw', {
-        detail: { type: 'start' },
-        cancelable: true,
-      })
-    ) && this.drawEffect();
-
-    // consider a different approach
-    this._disposer = this.canvas.on('after:render', ({ ctx }) => {
-      if (ctx !== this.canvas.getContext()) {
-        return;
-      }
-      this.eventEmitter.dispatchEvent(
-        new CustomEvent('redraw', {
-          detail: { type: 'render' },
-          cancelable: true,
-        })
-      ) && this.drawEffect();
-      this._render();
+    this._endSession();
+    this._renderedPoints = 0;
+    this.session = new Session(this.canvas, {
+      inverted: this.inverted,
+      opacity: new fabric.Color(this.color).getAlpha(),
     });
 
     super.onMouseDown(pointer, context);
@@ -387,8 +340,7 @@ export class EraserBrush extends fabric.PencilBrush {
 
   /**
    * @override run if active.
-   * Same as {@link fabric.PencilBrush#onMouseMove} except that it does not clear the entire top context,
-   * since {@link _renderMove} may redraw only the part of it that changed.
+   * Same as {@link fabric.PencilBrush#onMouseMove} except that it renders through {@link _renderMove}.
    */
   onMouseMove(
     pointer: fabric.Point,
@@ -416,13 +368,12 @@ export class EraserBrush extends fabric.PencilBrush {
   }
 
   /**
-   * @override run if active, dispose of {@link drawEffect} listener
+   * @override run if active, end the {@link Session}
    */
   onMouseUp(context: fabric.TEvent<fabric.TPointerEvent>): boolean {
     this.active && super.onMouseUp(context);
     this.active = false;
-    this._disposer?.();
-    delete this._disposer;
+    this._endSession();
     return false;
   }
 
@@ -495,6 +446,8 @@ export class EraserBrush extends fabric.PencilBrush {
    * @override handle events
    */
   _finalizeAndAddPath(): void {
+    // The preview ends before the events fire, so that listeners find objects as they are committed.
+    this._endSession();
     const points = this['_points'];
 
     if (points.length < 2) {
@@ -525,11 +478,11 @@ export class EraserBrush extends fabric.PencilBrush {
     this._resetShadow();
   }
 
+  /**
+   * Ends a stroke in progress without committing it
+   */
   dispose() {
-    const { canvas } = this.effectContext;
-    // prompt GC
-    canvas.width = canvas.height = 0;
-    // release ref?
-    // delete this.effectContext
+    this.active = false;
+    this._endSession();
   }
 }

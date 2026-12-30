@@ -17,6 +17,8 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "build": "npm run build -w @erase2d/core -w @erase2d/canvas2d -w @erase2d/fabric",
     "prepublish": "npm run prepublish --workspaces --if-present",
     "dev": "npm run dev -w @erase2d/app"
   },
