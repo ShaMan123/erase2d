@@ -24,13 +24,23 @@ export type Context2D =
  */
 export type Canvas2DTexture = CanvasImageSource;
 
+/**
+ * What the backend needs from a canvas that is not the DOM's:
+ * the canvases of the canvas libraries for Node fit.
+ */
+export interface CanvasLike {
+  width: number;
+  height: number;
+  getContext(contextId: '2d', options?: any): unknown;
+}
+
 export interface Canvas2DBackendOptions {
   /**
    * Allocates the canvases of the backend.
    * Defaults to `OffscreenCanvas` and falls back to a canvas element.
    * Pass it to run where neither exists, in Node with a canvas library for instance.
    */
-  createCanvas?: (width: number, height: number) => Canvas;
+  createCanvas?: (width: number, height: number) => Canvas | CanvasLike;
 }
 
 /** Side of the square that {@link Backend.isEmpty} reads back at a time. */
@@ -114,9 +124,13 @@ function draw<T extends Canvas2DTexture>(
  * that is when its canvas is blank and can be drawn to again.
  * Only the canvases the backend allocated are watched, a host watches the canvases it wraps.
  */
-export function createCanvas2DBackend({
-  createCanvas = defaultCreateCanvas,
-}: Canvas2DBackendOptions = {}): Backend<Canvas2DTexture> {
+export function createCanvas2DBackend(
+  options: Canvas2DBackendOptions = {},
+): Backend<Canvas2DTexture> {
+  const createCanvas = (options.createCanvas ?? defaultCreateCanvas) as (
+    width: number,
+    height: number,
+  ) => Canvas;
   const contexts = new WeakMap<object, Context2D>();
   const created = new Set<Canvas>();
   const listeners = new Set<() => void>();

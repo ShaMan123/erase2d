@@ -3,6 +3,24 @@
 Fabric bindings for erase2d.
 Uses `PencilBrush` for the drawing interaction.
 
+- **Selective**: only objects with `erasable` set are erased, objects above and below them are untouched.
+- **Effects follow**: the shadow, opacity and blend mode of an object are computed from what is left of it,
+  while a stroke is in progress as well as once it is committed.
+- **Undo**: an `inverted` brush restores what was erased.
+- **Alpha**: the alpha of the brush `color` is the strength of the eraser.
+- **Vector**: committed erasing is saved as paths, in JSON and in SVG.
+
+## How it works
+
+Erasing is committed to an object as a path in a `ClippingGroup`, set as its clip path.
+Fabric applies a clip path to an object before it draws its shadow, which is what makes effects follow.
+
+While a stroke is in progress nothing is committed.
+Each object the stroke reaches is clipped by a `ClippingGroup` that shows the stroke as well,
+so fabric renders it exactly as it will once the stroke is committed.
+An object that had no `ClippingGroup` gets one for the time of the stroke.
+The screen is redrawn by fabric, limited to what changed.
+
 ## Caveat
 
 Fabric has clipping limitations that must be worked around in order to support erasing.
@@ -73,7 +91,7 @@ canvas.freeDrawingBrush = eraser;
 canvas.isDrawingMode = true;
 ```
 
-Refer to the [example app](../app/pages/index.tsx) for in depth usage.
+Refer to the [example app](../app/src/Fabric.tsx) for in depth usage.
 
 ## Sponsors
 
@@ -107,6 +125,15 @@ Refer to the [example app](../app/pages/index.tsx) for in depth usage.
   </tr>
 </table>
 
+## Migrating from v1
+
+- A stroke in progress is no longer drawn on the top canvas and no longer composited over the main canvas.
+  `effectContext`, `drawEffect()` and the `redraw` event are gone, there is nothing to prevent or to redraw.
+- `@erase2d/core` and `@erase2d/canvas2d` are dependencies, they are installed with the package.
+- Saved data is unchanged.
+- Fixed: erasing a background or an overlay that ignores the viewport (`backgroundVpt`, `overlayVpt` set to `false`)
+  was committed to the wrong place when the viewport was zoomed or panned.
+
 ## Migrating from fabric@5
 
 The logic has been reworked from the bottom.
@@ -122,6 +149,4 @@ https://github.com/ShaMan123/erase2d/blob/4c9657f8e2d6c20e7274f49a8f8e6d907f9e02
 
 ## Dev
 
-The build command will build [`src`](./src) and copy [`core`](../core/dist) into [`dist`](./dist).
-
-For the rest, see the main [`README`](../../README.md).
+See the main [`README`](../../README.md).

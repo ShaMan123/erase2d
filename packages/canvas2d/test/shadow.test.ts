@@ -24,10 +24,8 @@ let compositor: Compositor<Canvas2DTexture>;
 
 beforeEach(() => {
   compositor = createCompositor(
-    createCanvas2DBackend({
-      createCanvas: (width, height) =>
-        createCanvas(width, height) as unknown as Canvas,
-    }),
+    // the canvas factory of a library for Node is accepted as is
+    createCanvas2DBackend({ createCanvas }),
   );
 });
 

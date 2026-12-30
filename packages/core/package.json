@@ -1,7 +1,7 @@
 {
   "name": "@erase2d/core",
   "version": "2.0.0",
-  "description": "erase2d core",
+  "description": "erase2d core: a runtime agnostic compositor for erasing",
   "type": "module",
   "exports": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -20,5 +20,15 @@
     "url": "https://github.com/ShaMan123/erase2d/issues"
   },
   "homepage": "https://github.com/ShaMan123/erase2d#readme",
-  "devDependencies": {}
+  "keywords": [
+    "erase",
+    "erase2d",
+    "eraser",
+    "erasing",
+    "canvas",
+    "compositor"
+  ],
+  "files": [
+    "/dist"
+  ]
 }
